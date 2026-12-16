@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "year": 2026,
+  "asOf": "2026-01-06",
+  "sources": [
+    { "id": "codex", "brand": "OpenAI", "total": 18000 },
+    { "id": "chatgpt", "brand": "OpenAI", "total": null },
+    { "id": "kimi-code", "brand": "Kimi", "total": 4500 },
+    { "id": "kimi-chat", "brand": "Kimi", "total": 500 },
+    { "id": "qwen", "brand": "Qwen", "total": null }
+  ],
+  "outputDay": { "date": "2026-01-04", "output": 3000, "median": 200, "days": 5 }
+}
