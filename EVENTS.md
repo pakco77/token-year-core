@@ -1,8 +1,6 @@
-# 从逐笔用量生成年度数据
+# Per-request usage · 逐笔用量
 
-有每次调用的用量记录时，用 `aggregate`。如果已有各来源的年度总数，请用 [compute](README.md)。
-
-Node.js 在解压目录运行以下代码。浏览器加载 `index.js`，将第一行换成 `const { aggregate } = TokenYear;`。
+[API](API.md) · [接口文档](API.zh-CN.md)
 
 ```js
 const { aggregate } = require('./index.js');
@@ -20,15 +18,19 @@ const result = aggregate({
   { source: 'cli', id: '3', day: '2026-02-05', input: 50, output: 90 }
 ]);
 console.log(result.total, result.activeDays, result.multiplier); // 320 3 3
-console.log(result.lines); // A: 320，B: null
+console.log(result.lines); // A: 320, B: null
 ```
 
-## 接入自己的数据
+## Counting rules
 
-- 输入是**每次调用的增量**，用数组或同步迭代器传入。数据提供方负责从各自的数据格式取值。遇到累积计数，须先按会话计算差值并处理重置和分叉，不能把累积快照当增量相加。
-- 日期由调用方按同一统计时区转成 YYYY-MM-DD。范围包含当年 1 月 1 日与截止日。来源 ID 需匹配声明，brand 相同的来源合并展示。事件 ID 为 1–256 字符的非空字符串，区分大小写。
-- `input` 和 `output` 是非负整数。默认输入包含缓存读写，输出包含推理；额外计费且未包含在输入或输出中的部分，按来源在 `extra` 列出：`cacheRead`、`cacheWrite`、`reasoning`。这三个可选字段缺省值为 0。可用 `normalize(record, extra)` 换算单笔。
-- `source + id` 是请求的去重键。同键同日、归一后输入输出相等则去重，不同则报错。多个代理转发同一次请求时，需在输入前确定唯一计量来源；品牌相同不代表请求相同。
-- 仅声明而无有效期内事件的来源记为 null。显式零保留为 0。年度汇总只纳入已知值。全部未知时总量为 null。
-- `days` 按日期升序，含 day、input、output、total。每日输入加输出为正算活跃日，输出为零的活跃日仍参与中位数。倍率表示输出量对比，不代表人效或节约工时。
-- 只传计数，避免在事件中携带原文、身份、密钥、路径。计算期间保留去重键，内存需求随当年唯一请求数增长。计算函数没有文件、网络或 UI 依赖。
+- Convert cumulative counters to per-request increments. Account for session resets and forks. Remove copies shared across sources.
+- The key is the declared `source` plus a case-sensitive event `id` of 1–256 characters. Within the reporting window, duplicate keys must have matching dates and normalized counts. The core discards duplicates and rejects conflicts. Memory use grows with the number of unique keys.
+- The desktop input includes cache reads. The CLI input excludes them, so `extra` adds 10 tokens. The total is 100 + 80 + 140 = 320.
+- A source without records in the window has a `null` total. A day is active when input + output exceeds zero.
+
+## 计数规则
+
+- 将累计计数换算为每次调用的增量，处理会话重置与分叉，剔除跨来源副本。
+- 用声明的 `source` 和区分大小写的事件 `id`（1–256 字符）去重。统计期内相同键的记录，日期与换算后用量相符时计一次，冲突时抛出错误。内存占用随唯一键数量增长。
+- 桌面端的输入包含缓存读取量，CLI 的输入排除了缓存读取量，故 `extra` 给 CLI 加回 10 个 Token。合计 100 + 80 + 140 = 320。
+- 统计期内缺记录的来源总量为 `null`。输入与输出之和大于零的日期计为活跃日。
