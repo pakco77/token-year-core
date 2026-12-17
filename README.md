@@ -1,11 +1,22 @@
 # Token Year Core
 
-A zero-dependency JavaScript library for annual AI token totals, usage by brand, and peak output days.
+Token Year Core is the JavaScript library behind [Token Mart](https://tokenmart.pages.dev/). It totals your AI token usage for the year, groups it by brand, and compares your peak daily output with a typical day.
 
 ## 30-second start · Send this to your agent
 
 ```text
-Use https://github.com/pakco77/token-year-core to turn my AI token usage into a shareable year in review.
+Build my AI year in review with https://github.com/pakco77/token-year-core
 ```
 
-[中文](README.zh-CN.md) · [API](API.md) · [Fork](https://github.com/pakco77/token-year-core/fork) · [MIT](LICENSE)
+## A sample recap
+
+> I've used **23,000 tokens** this year. On January 4, my AI tools generated **15×** my usual daily output.
+
+Here’s how the [sample counts](example.json) become a recap:
+
+- **Annual usage:** OpenAI (18,000) + Kimi (5,000). Qwen has no count, so it stays unknown rather than showing zero.
+- **Peak day:** 3,000 output tokens ÷ 200, the median across five active days. The ratio measures output volume, not hours saved.
+
+You supply the usage counts and design the receipt, dashboard, or shareable card. The core runs in browsers and Node.js with no dependencies, file access, or network calls.
+
+[中文](README.zh-CN.md) · [API](API.md) · [Per-request example](EVENTS.md) · [Fork](https://github.com/pakco77/token-year-core/fork) · [MIT](LICENSE)
