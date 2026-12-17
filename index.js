@@ -1,4 +1,4 @@
-// Token Year Core v1 — JSON in, plain objects out. No I/O or global app state.
+// Token Year Core v1.1 — report schema v1. No I/O or global app state.
 (() => {
   'use strict';
 
@@ -61,7 +61,22 @@
     return median > 0 ? { date, output, median, days } : null;
   }
 
-  function readStats(stats, year, asOf) {
+  // The lower half may have zero output, but each active day used at least
+  // one token. For an even sample the two middle counts sum to 2 * median.
+  // Taking them as close together as possible minimizes the upper half.
+  function minimumUsage(days, peak, median) {
+    if (days === 2) {
+      const other = 2 * median - peak;
+      check(other >= 0, '两个活跃日的输出中位数不能小于峰值的一半');
+      return peak + Math.max(1, other);
+    }
+    const k = Math.floor(days / 2);
+    if (days % 2) return peak + k * Math.max(1, median) + k;
+    return peak + (k - 1) * Math.max(1, Math.ceil(median))
+      + Math.max(1, Math.floor(median)) + (k - 1);
+  }
+
+  function readStats(stats, year, asOf, budget) {
     if (stats == null) return null;
     fields(stats, ['date', 'output', 'median', 'days'], '单日统计');
     const { date, output, median, days } = stats;
@@ -72,7 +87,13 @@
     check(days <= availableDays, '活跃天数超过统计期');
     check(Number.isFinite(median) && median >= 0 && median <= output &&
       Number.isInteger(median * (days % 2 ? 1 : 2)), '输出中位数不符合活跃日数据');
-    return days >= 2 && median > 0 ? { date, output, median, days } : null;
+    check(days > 0 || output === 0, '没有活跃日却提供了单日输出');
+    check(output <= budget, '单日输出超过可核对的年度用量');
+    check(days <= budget, '活跃天数超过可核对的年度用量');
+    if (days < 2) return null;
+    check(minimumUsage(days, output, median) <= budget,
+      '单日峰值、活跃天数和中位数所需的用量超过可核对的年度用量');
+    return median > 0 ? { date, output, median, days } : null;
   }
 
   function compute(report) {
@@ -85,9 +106,9 @@
       '报告须包含 1–64 个来源');
 
     const ids = new Set(), brands = new Map();
-    let total = null; // null = no known counts. A measured zero is distinct.
+    let total = null, unsplit = 0; // null = no known counts. A measured zero is distinct.
     for (const source of sources) {
-      fields(source, ['id', 'brand', 'total'], '来源');
+      fields(source, ['id', 'brand', 'total', 'unsplit'], '来源');
       const id = text(source.id, 48, '来源 ID');
       check(/^[\p{L}\p{N}][\p{L}\p{N} ._+·-]*$/u.test(id), '来源 ID 格式不符');
       check(!ids.has(id.toLowerCase()), '来源 ID 重复，请核对去重口径');
@@ -96,16 +117,19 @@
       const key = brand.toLowerCase();
       if (!brands.has(key)) brands.set(key, { brand, total: null, missing: [] });
       const line = brands.get(key);
-      if (source.total === null) {
+      const n = source.total === null ? null : count(source.total, '来源用量');
+      const excluded = count(source.unsplit === undefined ? 0 : source.unsplit, '未拆分用量');
+      check(excluded <= (n ?? 0), '未拆分用量超过来源总量');
+      unsplit += excluded;
+      if (n === null) {
         line.missing.push(id);
       } else {
-        const n = count(source.total, '来源用量');
         total = count((total ?? 0) + n, '总用量');
         line.total = (line.total ?? 0) + n;
       }
     }
     const lines = [...brands.values()].sort((a, b) => (b.total ?? -1) - (a.total ?? -1));
-    const outputDay = readStats(report.outputDay, year, asOf);
+    const outputDay = readStats(report.outputDay, year, asOf, (total ?? 0) - unsplit);
     const multiplier = outputDay ? outputDay.output / outputDay.median : null;
     return { year, asOf, total, lines, outputDay, multiplier };
   }
@@ -125,7 +149,10 @@
     const o = count(count(output) + (extra.includes('reasoning') ? think : 0));
     check(read + write <= i, '缓存量超过含缓存的输入量，请检查 extra');
     check(think <= o, '推理量超过含推理的输出量，请检查 extra');
-    return { input: i, output: o, total: count(i + o) };
+    const total = count(i + o);
+    if (record.total !== undefined)
+      check(count(record.total) === total, '声明总量与归一后的输入输出之和不符');
+    return { input: i, output: o, total };
   }
 
   function aggregate(options, events) {
@@ -145,24 +172,41 @@
       buckets.set(report.sources[i].id.toLowerCase(), { extra, source: report.sources[i], seen: new Map() });
     });
     check(events && typeof events[Symbol.iterator] === 'function', '请提供可迭代的用量记录');
-    const start = year + '-01-01', calendar = new Map();
-    let input = 0, output = 0, duplicates = 0;
+    const start = year + '-01-01', calendar = new Map(), shared = new Map();
+    let input = 0, output = 0, duplicates = 0, crossSourceDuplicates = 0;
     for (const row of events) {
-      const { day, source, id } = row || {};
+      const { day, source, id, dedupeKey } = row || {};
       dateKey(day);
       if (day < start || day > asOf) continue;
       const b = buckets.get(text(source, 48, '来源 ID').toLowerCase());
       check(b, '存在未声明的来源');
       check(typeof id === 'string' && id.length <= 256 && id.trim().length, '事件缺少有效 ID');
+      if (dedupeKey !== undefined) {
+        check(typeof dedupeKey === 'string' && dedupeKey.length > 0 && dedupeKey.length <= 256 &&
+          dedupeKey === dedupeKey.trim() && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(dedupeKey),
+          'dedupeKey 须为 1–256 长度的单行请求标识，首尾不能有空白');
+      }
       const n = normalize(row, b.extra);
-      const old = b.seen.get(id);
+      // A local ID is always authoritative within its source. A second,
+      // caller-scoped identity lets different ledgers share one request.
+      const local = b.seen.get(id);
+      const old = local || shared.get(dedupeKey);
       if (old) {
+        check(old.dedupeKey === dedupeKey, '同一来源的事件 ID 冲突：dedupeKey 不一致');
         check(old.day === day && old.input === n.input && old.output === n.output,
-          '同一来源的事件 ID 冲突：日期或用量不同');
+          local ? '同一来源的事件 ID 冲突：日期或用量不同' : '共享请求标识冲突：日期或用量不同');
+        // Remember the alias too: replays must not become a second claim
+        // just because a later row changes or drops the shared key.
+        if (!local) {
+          if (old.owner !== b.source.id) crossSourceDuplicates++;
+          b.seen.set(id, old);
+        }
         duplicates++;
         continue;
       }
-      b.seen.set(id, { day, input: n.input, output: n.output });
+      const entry = { day, input: n.input, output: n.output, owner: b.source.id, dedupeKey };
+      b.seen.set(id, entry);
+      if (dedupeKey !== undefined) shared.set(dedupeKey, entry);
       b.source.total = count((b.source.total ?? 0) + n.total);
       if (n.total === 0) continue;
       const d = calendar.get(day) || { day, input: 0, output: 0, total: 0 };
@@ -180,7 +224,9 @@
       ...result,
       input: result.total === null ? null : input,
       output: result.total === null ? null : output,
-      sources: report.sources, days, activeDays: days.length, duplicates
+      sources: report.sources, days, activeDays: days.length, duplicates, crossSourceDuplicates,
+      duplicateOnly: [...buckets.values()].filter(b => b.seen.size && b.source.total === null)
+        .map(b => b.source.id)
     };
   }
 

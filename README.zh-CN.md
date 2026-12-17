@@ -17,6 +17,6 @@ Token Year Core 是 [Token Mart](https://tokenmart.pages.dev/) 年度小票背�
 - **年度用量**：OpenAI 18,000 + Kimi 5,000。Qwen 缺少记录，保留为未知，不记作零。
 - **单日峰值**：当天输出 3,000 个 Token，5 个活跃日的输出中位数是 200。3,000 ÷ 200 = 15，比较的是输出量，不是节省的工时。
 
-你负责接入数据，决定把结果做成小票、看板还是分享卡。计算库可在浏览器和 Node.js 中运行，无第三方依赖，不读写文件，不发网络请求。
+你选择数据来源、设计界面，把结果做成年度报告、用量看板或 AI 效率卡片。计算库可在浏览器和 Node.js 中运行，无第三方依赖，不读写文件，不发网络请求。
 
-[English](README.md) · [接口文档](API.zh-CN.md) · [逐笔示例](EVENTS.md) · [Fork](https://github.com/pakco77/token-year-core/fork) · [MIT](LICENSE)
+[English](README.md) · [接口文档](API.zh-CN.md) · [跨来源去重示例](EVENTS.md) · [Fork](https://github.com/pakco77/token-year-core/fork) · [MIT](LICENSE)

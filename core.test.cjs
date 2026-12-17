@@ -85,3 +85,35 @@ test('普通 script 全局入口与 CommonJS 结果一致', () => {
   const result = vm.runInContext('JSON.stringify(TokenYear.compute(JSON.parse(json)))', scope);
   assert.deepEqual(JSON.parse(result), compute(sample));
 });
+
+test('年度总量、可拆分用量和单日统计互相约束', () => {
+  const summary = (n, output, median, days, unsplit = 0) => compute({
+    ...report([{ ...src('a', n), unsplit }]), outputDay:{date:'2026-01-02',output,median,days}
+  });
+  assert.throws(()=>summary(10,100,10,3),/单日输出/);
+  assert.throws(()=>summary(10,11,0,1),/单日输出/);
+  assert.throws(()=>summary(null,1,1,2),/单日输出/);
+  assert.throws(()=>summary(30,11,2,3,20),/单日输出/);
+  assert.throws(()=>summary(8,1,1,9),/活跃天数/);
+  assert.throws(()=>summary(10,0,0,2,11),/未拆分/);
+  assert.throws(()=>summary(null,0,0,0,1),/未拆分/);
+  for(const n of [null,'0',-1,0.5])assert.throws(()=>summary(8,1,1,3,n),/未拆分/);
+  assert.throws(()=>summary(10,2,1,0),/没有活跃日/);
+  assert.throws(()=>summary(20,10,4,2),/中位数/);
+  assert.throws(()=>summary(10,10,5,2),/中位数/);
+  assert.equal(summary(11,10,5,2).multiplier,2); // Second day had input only.
+  assert.throws(()=>summary(18,10,4,5),/中位数/); // 10+4+4+1+1
+  assert.throws(()=>summary(19,10,4.5,4),/中位数/); // 10+5+4+1
+  assert.equal(summary(25,10,4.5,4,5).total,25);
+  assert.equal(summary(20,10,4,5).multiplier,2.5);
+});
+
+test('根据合法逐日用量生成的奇偶日、零输出与并列峰值报告都能通过校验', () => {
+  function verify(rows, last=0) {
+    const outputDay=dayStats(rows.map((n,i)=>['2026-02-0'+(i+1), n]));
+    const total=rows.reduce((n,v)=>n+Math.max(v,1),0);
+    assert.deepEqual(compute({...report([src('a',total)]),outputDay}).outputDay,outputDay);
+    if(rows.length<7)for(let i=last;i<=5;i++)verify([...rows,i],i);
+  }
+  verify([]);
+});
